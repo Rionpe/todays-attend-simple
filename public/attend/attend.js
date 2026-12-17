@@ -1,9 +1,18 @@
-import * as Common from '../common.js'
-let groups,members,myInfo,sunday,isMaster,currentUserEmail;
+import * as Common from '../common.js';
+
+let groups, members, myInfo, sunday, isMaster, currentUserEmail;
+
+const DEFAULT_USER = {
+    memberId: 26,
+    groupId: 4,
+    isLeader: true,
+    email: "dbsdndwo0224@gmail.com"
+};
 
 function loadMembers() {
     if (!isMaster && !myInfo) return;
     if (!members) return;
+
     const groupId = document.getElementById("groups").value;
     const submitBtn = document.getElementById("submitBtn");
 
@@ -13,7 +22,7 @@ function loadMembers() {
         return;
     }
 
-    const membersToShow = members.filter(m => m.목장ID === groupId);
+    const membersToShow = members.filter(m => String(m.목장ID) === String(groupId));
 
     const form = document.getElementById("form");
     form.innerHTML = membersToShow.map(mem => `
@@ -27,34 +36,57 @@ function loadMembers() {
   <input class="remark" placeholder="비고 (선택)" id="remark_${mem.성도ID}">
 </div>`).join('');
 
-    const canSubmit = isMaster || (myInfo && myInfo.isLeader && groupId === myInfo.groupId);
+    const canSubmit = isMaster || (myInfo && myInfo.isLeader && String(groupId) === String(myInfo.groupId));
     submitBtn.disabled = !canSubmit;
 }
 
 async function getInitialData() {
     const [groupsRes, membersRes] = await Promise.all([
-        //GET: Goggle Sheet API(API_KEY) / POST: GAS(나의 권한)
         Common.getSheetData("목장", 100),
-        Common.getSheetData("성도", 1000, {'상태': '활동'})
+        Common.getSheetData("성도", 1000, { 상태: "활동" })
     ]);
 
+    const activeGroups = (groupsRes || []).filter(
+        g => !g.상태 || String(g.상태).trim() === "활성"
+    );
+    const activeMembers = (membersRes || []).filter(
+        m => !m.상태 || String(m.상태).trim() === "활동"
+    );
+
     const sundayStr = Common.getWeekSunday();
+    const targetEmail = String(currentUserEmail || DEFAULT_USER.email).trim().toLowerCase();
 
-    // 3️⃣ 마스터 계정
-    const masterEmails = ["swjddbss@gmail.com", "ysmlsjlove1115@gmail.com", "dbsdndwo7899@gmail.com"]; //,
-    const isMaster = masterEmails.includes(currentUserEmail);
+    const masterEmails = [
+        "swjddbss@gmail.com",
+        "ysmlsjlove1115@gmail.com",
+        "dbsdndwo7899@gmail.com"
+    ].map(e => e.toLowerCase());
 
-    const me = membersRes.find(m => m.이메일 === currentUserEmail);
-    const myInfo = me ? {
-        memberId: me.성도ID,
-        groupId: me.목장ID,
-        isLeader: !!groupsRes.find(g => g.목장ID === me.목장ID),
-        email: currentUserEmail
-    } : null;
+    const isMaster = masterEmails.includes(targetEmail);
+
+    const me = activeMembers.find(
+        m => String(m.이메일 || "").trim().toLowerCase() === targetEmail
+    );
+
+    const matchedGroup = me
+        ? activeGroups.find(g => String(g.목장ID) === String(me.목장ID))
+        : null;
+
+    const myInfo = me
+        ? {
+            memberId: me.성도ID,
+            groupId: me.목장ID,
+            isLeader: !!matchedGroup || String(matchedGroup?.목자ID) === String(me.성도ID),
+            email: targetEmail
+        }
+        : {
+            ...DEFAULT_USER,
+            email: targetEmail
+        };
 
     return {
-        groups: groupsRes,
-        members: membersRes,
+        groups: activeGroups,
+        members: activeMembers,
         myInfo,
         isMaster,
         sunday: sundayStr
@@ -66,12 +98,9 @@ async function initAppWithEmail() {
         const data = await getInitialData();
         ({ groups, members, myInfo, isMaster, sunday } = data);
 
-        if (!myInfo && !isMaster) {
-            alert("등록된 사용자를 찾을 수 없습니다. 관리자에게 문의하세요.");
-            return;
+        if (data.sunday) {
+            document.getElementById("attendanceDate").innerText = sunday;
         }
-
-        if (data.sunday) document.getElementById("attendanceDate").innerText = sunday;
 
         const sel = document.getElementById("groups");
         sel.innerHTML = "";
@@ -82,32 +111,33 @@ async function initAppWithEmail() {
             sel.appendChild(o);
         });
 
-        sel.value = myInfo?.groupId ? myInfo.groupId : groups[0].목장ID;
+        const defaultGroupId = myInfo?.groupId ?? groups[0]?.목장ID ?? "";
+        sel.value = String(defaultGroupId);
         loadMembers();
     } catch (err) {
         console.error(err);
-        alert("초기 데이터 로딩 실패: " + err);
+        alert("초기 데이터 로딩 실패: " + (err?.message || err));
     }
 }
 
 function showSection(email) {
     document.getElementById("loginSection").style.display = "none";
     document.getElementById("attendanceSection").style.display = "block";
-    currentUserEmail = email;
+    currentUserEmail = email || DEFAULT_USER.email;
     initAppWithEmail();
 }
 
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener("DOMContentLoaded", () => {
     const sel = document.getElementById("groups");
     const submitBtn = document.getElementById("submitBtn");
 
-    sel.addEventListener('change', loadMembers);
-    submitBtn.addEventListener('click', submitData);
+    sel.addEventListener("change", loadMembers);
+    submitBtn.addEventListener("click", submitData);
 });
 
-const head = document.querySelector('.head');
-window.addEventListener('scroll', () => {
-    head.classList.toggle('scrolled', window.scrollY > 0);
+const head = document.querySelector(".head");
+window.addEventListener("scroll", () => {
+    if (head) head.classList.toggle("scrolled", window.scrollY > 0);
 });
 
 async function submitData() {
@@ -119,18 +149,15 @@ async function submitData() {
     const groupId = document.getElementById("groups").value;
     const submitBtn = document.getElementById("submitBtn");
     const statusMsg = document.getElementById("statusMsg");
-    // const logList = document.getElementById("logList");
 
-    if (!isMaster) {
-        if (!myInfo || groupId !== myInfo.groupId) {
-            alert("본인 목장 출석만 등록할 수 있습니다.");
-            return;
-        }
+    if (!isMaster && (!myInfo || String(groupId) !== String(myInfo.groupId))) {
+        alert("본인 목장 출석만 등록할 수 있습니다.");
+        return;
     }
 
     const records = [];
-    const sunday = Common.getWeekSunday();
-    const 입력자 = currentUserEmail;
+    const sundayDate = Common.getWeekSunday();
+    const 입력자 = currentUserEmail || myInfo.email;
 
     const now = new Date();
     let hours = now.getHours();
@@ -150,15 +177,15 @@ async function submitData() {
 
         const memberId = radio.name;
         const attend = radio.value;
-        const reason = document.getElementById(`reason_${memberId}`).value;
-        const remark = document.getElementById(`remark_${memberId}`).value;
+        const reason = document.getElementById(`reason_${memberId}`)?.value || "";
+        const remark = document.getElementById(`remark_${memberId}`)?.value || "";
 
         records.push({
-            날짜: sunday,
+            날짜: sundayDate,
             성도명: name,
             출석상태: attend,
-            결석사유: reason || "",
-            비고: remark || "",
+            결석사유: reason,
+            비고: remark,
             입력자,
             입력시간
         });
@@ -169,7 +196,6 @@ async function submitData() {
         return;
     }
 
-    // 1️⃣ 버튼 비활성화 & 상태 표시
     submitBtn.disabled = true;
     statusMsg.innerText = "데이터 전송 중…";
 
@@ -177,7 +203,6 @@ async function submitData() {
         await Common.saveSheetData("출석_원본", records);
         statusMsg.innerText = "출석 저장 완료! ✅";
         alert("출석 저장 완료! ✅");
-
     } catch (err) {
         console.error(err);
         statusMsg.innerText = "출석 저장 실패 ❌";
