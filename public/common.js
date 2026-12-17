@@ -154,22 +154,21 @@ export async function getSheetData(sheetName, limit = 1000, where = {}, order = 
         return item;
     });
 
-    // 2. WHERE 필터링 구현
-    // 예: where = { 목장ID: "10", 성별: "남" }
-    if (Object.keys(where).length > 0) {
+    // 2. WHERE 필터링 구현 (null/undefined 안전 처리)
+    const safeWhere = where && typeof where === 'object' ? where : {};
+    if (Object.keys(safeWhere).length > 0) {
         data = data.filter(item => {
-            return Object.entries(where).every(([key, value]) => String(item[key]) === String(value));
+            return Object.entries(safeWhere).every(([key, value]) => String(item[key]) === String(value));
         });
     }
 
     // 3. ORDER 정렬 구현
-    // 예: order = "성도ID desc" 또는 "이름 asc"
     if (order) {
         const sortConditions = Array.isArray(order) ? order : [order];
 
         data.sort((a, b) => {
             for (const condition of sortConditions) {
-                const [field, direction] = condition.split(' ');
+                const [field, direction] = String(condition).split(' ');
                 const isDesc = direction?.toLowerCase() === 'desc';
 
                 let valA = a[field];
@@ -182,14 +181,76 @@ export async function getSheetData(sheetName, limit = 1000, where = {}, order = 
 
                 if (valA < valB) return isDesc ? 1 : -1;
                 if (valA > valB) return isDesc ? -1 : 1;
-
             }
             return 0;
         });
     }
+
     // 4. LIMIT 구현
     return data.slice(0, limit);
 }
+
+// export async function getSheetData(sheetName, limit = 1000, where = {}, order = []) {
+//     const url = `${GOOGLE_SHEET_END_POINT}/${SHEET_ID}/values/${encodeURIComponent(sheetName)}!A:Z?key=${API_KEY}`;
+//     const res = await fetch(url, {
+//         method: "GET"
+//     });
+//     if (!res.ok) {
+//         const errorDetail = await res.json();
+//         console.error("구글 시트 로드 실패:", errorDetail);
+//         throw new Error(`API 오류: ${res.status}`);
+//     }
+//     const json = await res.json();
+//     const rows = json.values;
+//
+//     if (!rows || rows.length === 0) return [];
+//     const headers = rows[0];
+//
+//     // 1. 객체 배열로 먼저 변환 (데이터 가공)
+//     let data = rows.slice(1).map(row => {
+//         const item = {};
+//         headers.forEach((header, index) => {
+//             item[header] = row[index] !== undefined ? row[index] : "";
+//         });
+//         return item;
+//     });
+//
+//     // 2. WHERE 필터링 구현
+//     // 예: where = { 목장ID: "10", 성별: "남" }
+//     if (Object.keys(where).length > 0) {
+//         data = data.filter(item => {
+//             return Object.entries(where).every(([key, value]) => String(item[key]) === String(value));
+//         });
+//     }
+//
+//     // 3. ORDER 정렬 구현
+//     // 예: order = "성도ID desc" 또는 "이름 asc"
+//     if (order) {
+//         const sortConditions = Array.isArray(order) ? order : [order];
+//
+//         data.sort((a, b) => {
+//             for (const condition of sortConditions) {
+//                 const [field, direction] = condition.split(' ');
+//                 const isDesc = direction?.toLowerCase() === 'desc';
+//
+//                 let valA = a[field];
+//                 let valB = b[field];
+//
+//                 if (!isNaN(valA) && !isNaN(valB) && valA !== "" && valB !== "") {
+//                     valA = Number(valA);
+//                     valB = Number(valB);
+//                 }
+//
+//                 if (valA < valB) return isDesc ? 1 : -1;
+//                 if (valA > valB) return isDesc ? -1 : 1;
+//
+//             }
+//             return 0;
+//         });
+//     }
+//     // 4. LIMIT 구현
+//     return data.slice(0, limit);
+// }
 
 export async function saveSheetData(sheetName, records) {
     const recordArray = Array.isArray(records) ? records : [records];
